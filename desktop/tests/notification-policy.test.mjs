@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { selectPresentation, shouldPresentNotification } from '../src/lib/notification-policy.ts';
+import {
+  selectPresentation, shouldPresentInsertedNotification, shouldPresentNotification,
+} from '../src/lib/notification-policy.ts';
 
 const message = { priority: 4, popup: true, bypassDnd: false };
 
@@ -17,14 +19,23 @@ test('sender can explicitly bypass do not disturb', () => {
   assert.equal(shouldPresentNotification({ ...message, bypassDnd: true }, true, []), true);
 });
 
-test('all four notification modes select a distinct presentation', () => {
-  assert.equal(selectPresentation('silent', 'resident', true), 'none');
-  assert.equal(selectPresentation('system', 'resident', true), 'system');
-  assert.equal(selectPresentation('temporary', 'resident', true), 'temporary');
-  assert.equal(selectPresentation('persistent', 'resident', true), 'persistent');
+test('a newly inserted popup stays eligible even when its read state changes', () => {
+  assert.equal(shouldPresentInsertedNotification(true, message, false, []), true);
 });
 
-test('main-window popup mode overrides non-silent notification styles', () => {
-  assert.equal(selectPresentation('temporary', 'popup', true), 'main');
-  assert.equal(selectPresentation('silent', 'popup', true), 'none');
+test('a replayed duplicate cannot trigger a second popup', () => {
+  assert.equal(shouldPresentInsertedNotification(false, message, false, []), false);
+});
+
+test('all four notification modes select a distinct presentation', () => {
+  assert.equal(selectPresentation('silent', true), 'none');
+  assert.equal(selectPresentation('system', true), 'system');
+  assert.equal(selectPresentation('temporary', true), 'temporary');
+  assert.equal(selectPresentation('persistent', true), 'persistent');
+});
+
+test('system notification requires permission without changing other styles', () => {
+  assert.equal(selectPresentation('system', false), 'none');
+  assert.equal(selectPresentation('temporary', false), 'temporary');
+  assert.equal(selectPresentation('persistent', false), 'persistent');
 });

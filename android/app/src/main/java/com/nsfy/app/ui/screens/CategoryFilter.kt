@@ -1,13 +1,14 @@
 package com.nsfy.app.ui.screens
 
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 
 @Composable
 fun CategoryFilter(
@@ -16,33 +17,43 @@ fun CategoryFilter(
     onSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    Box(modifier) {
-        OutlinedButton(
-            onClick = { expanded = true },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(if (selected.isEmpty()) "全部分类" else selected.replace("/", " › "))
+    val segments = remember(selected) { selected.split('/').filter { it.isNotEmpty() } }
+    val parent = remember(segments) { segments.dropLast(1).joinToString("/") }
+    val children = remember(paths, selected) {
+        paths.filter { path ->
+            val depth = path.count { it == '/' } + 1
+            depth == segments.size + 1 && (selected.isEmpty() || path.startsWith("$selected/"))
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text("全部分类") },
-                onClick = {
-                    onSelected("")
-                    expanded = false
-                },
+    }
+
+    Row(
+        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (selected.isEmpty()) {
+            CompactChip(
+                label = "全部分类",
+                selected = true,
+                onClick = { onSelected("") },
             )
-            paths.forEach { path ->
-                val depth = path.count { it == '/' }
-                val label = "　".repeat(depth) + path.substringAfterLast('/')
-                DropdownMenuItem(
-                    text = { Text(label) },
-                    onClick = {
-                        onSelected(path)
-                        expanded = false
-                    },
-                )
-            }
+        } else {
+            CompactChip(
+                label = "‹ ${segments.dropLast(1).lastOrNull() ?: "全部分类"}",
+                selected = false,
+                onClick = { onSelected(parent) },
+            )
+            CompactChip(
+                label = segments.last(),
+                selected = true,
+                onClick = {},
+            )
+        }
+        children.forEach { path ->
+            CompactChip(
+                label = path.substringAfterLast('/'),
+                selected = false,
+                onClick = { onSelected(path) },
+            )
         }
     }
 }

@@ -25,7 +25,7 @@ interface MessageDao {
     fun getAllMessagesWithTopic(): Flow<List<MessageWithTopic>>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertMessage(msg: MessageEntity)
+    suspend fun insertMessage(msg: MessageEntity): Long
 
     @Query("SELECT * FROM messages WHERE deletedAt IS NULL ORDER BY time DESC LIMIT 500")
     suspend fun getVisibleOnce(): List<MessageEntity>

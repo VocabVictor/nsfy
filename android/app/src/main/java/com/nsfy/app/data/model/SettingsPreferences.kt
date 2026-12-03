@@ -13,6 +13,7 @@ data class MobilePreferences(
     val dndEnd: String = "08:00",
     val dndDays: Set<Int> = (1..7).toSet(),
     val showPreview: Boolean = true,
+    val forceOpenOnNotify: Boolean = true,
     val soundEnabled: Boolean = true,
     val urgentSoundEnabled: Boolean = true,
     val retentionDays: Int = 30,
@@ -29,6 +30,7 @@ fun loadMobilePreferences(prefs: SharedPreferences): MobilePreferences = MobileP
     dndDays = prefs.getStringSet("dnd_days", (1..7).map(Int::toString).toSet()).orEmpty()
         .mapNotNull(String::toIntOrNull).toSet(),
     showPreview = prefs.getBoolean("show_preview", true),
+    forceOpenOnNotify = prefs.getBoolean("force_open_on_notify", true),
     soundEnabled = prefs.getBoolean("sound_enabled", true),
     urgentSoundEnabled = prefs.getBoolean("urgent_sound_enabled", true),
     retentionDays = prefs.getInt("retention_days", 30),
@@ -49,6 +51,7 @@ fun saveMobilePreferences(prefs: SharedPreferences, value: MobilePreferences) {
         .putString("dnd_end", value.dndEnd)
         .putStringSet("dnd_days", value.dndDays.map(Int::toString).toSet())
         .putBoolean("show_preview", value.showPreview)
+        .putBoolean("force_open_on_notify", value.forceOpenOnNotify)
         .putBoolean("sound_enabled", value.soundEnabled)
         .putBoolean("urgent_sound_enabled", value.urgentSoundEnabled)
         .putInt("retention_days", value.retentionDays.coerceIn(1, 3650))

@@ -136,26 +136,21 @@ class WebSocketService : Service() {
                         bypassDnd = json.optBoolean("bypassDnd", false),
                     )
                     scope.launch {
-                        repository.saveMessage(serverUrl, topicName, msg)
-                    }
-                    val prefs = getSharedPreferences("nsfy_prefs", MODE_PRIVATE)
-                    val settings = loadMobilePreferences(prefs)
-                    val rule = settings.topicRules[topicRuleKey(serverUrl, topicName)] ?: TopicRule()
-                    val allowed = prefs.getStringSet(KEY_DND_PRIORITIES, emptySet())
-                        .orEmpty().mapNotNull(String::toIntOrNull).toSet()
-                    val policy = msg.copy(bypassDnd = msg.bypassDnd || rule.bypassDnd)
-                    val permitted = rule.mode != "mute" && (rule.mode != "high" || msg.priority >= 4)
-                    if (permitted && shouldPresentNotification(
-                            policy, prefs.getBoolean(KEY_DO_NOT_DISTURB, false) || scheduledDnd(settings), allowed,
-                        )) {
-                        showNotification(
-                            topicName,
-                            msg.title.ifEmpty { msg.message },
-                            if (settings.showPreview) msg.message else "有一条新消息",
-                            msg.priority,
-                            NotificationMode.from(prefs.getString(KEY_NOTIFICATION_MODE, null)),
-                            settings,
-                        )
+                        if (!repository.saveMessage(serverUrl, topicName, msg)) return@launch
+                        val prefs = getSharedPreferences("nsfy_prefs", MODE_PRIVATE)
+                        val settings = loadMobilePreferences(prefs)
+                        val rule = settings.topicRules[topicRuleKey(serverUrl, topicName)] ?: TopicRule()
+                        val allowed = prefs.getStringSet(KEY_DND_PRIORITIES, emptySet())
+                            .orEmpty().mapNotNull(String::toIntOrNull).toSet()
+                        val policy = msg.copy(bypassDnd = msg.bypassDnd || rule.bypassDnd)
+                        val permitted = rule.mode != "mute" && (rule.mode != "high" || msg.priority >= 4)
+                        if (permitted && shouldPresentNotification(
+                                policy, prefs.getBoolean(KEY_DO_NOT_DISTURB, false) || scheduledDnd(settings), allowed,
+                            )) showMessageNotification(
+                                topicName, msg.title.ifEmpty { msg.message },
+                                if (settings.showPreview) msg.message else "有一条新消息",
+                                msg.priority, NotificationMode.from(prefs.getString(KEY_NOTIFICATION_MODE, null)), settings,
+                            )
                     }
                 } catch (e: Exception) {
                     // silently skip bad messages
@@ -212,34 +207,11 @@ class WebSocketService : Service() {
         nm.notify(NOTIFICATION_ID, notification)
     }
 
-    private fun showNotification(
-        topic: String, title: String, body: String, priority: Int, mode: NotificationMode,
-        settings: MobilePreferences,
-    ) {
-        if (mode == NotificationMode.Silent) return
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val headsUp = mode == NotificationMode.Temporary || mode == NotificationMode.Persistent
-        val channelId = when {
-            !settings.soundEnabled && (headsUp || priority >= 5) -> CHANNEL_SILENT_URGENT
-            !settings.soundEnabled -> CHANNEL_SILENT
-            priority >= 5 && settings.urgentSoundEnabled -> CHANNEL_URGENT
-            else -> CHANNEL_DEFAULT
-        }
-        val builder = NotificationCompat.Builder(this, channelId)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(title.ifEmpty { topic })
-            .setContentText(body)
-            .setPriority(if (headsUp || priority >= 5) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
-            .setAutoCancel(true)
-        if (mode == NotificationMode.Temporary) builder.setTimeoutAfter(5000)
-        nm.notify(System.currentTimeMillis().toInt(), builder.build())
-    }
-
     private fun buildNotification(title: String, content: String): Notification {
         return NotificationCompat.Builder(this, CHANNEL_SERVICE)
             .setContentTitle(title)
             .setContentText(content)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(com.nsfy.app.R.drawable.ic_notification)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
@@ -250,12 +222,18 @@ class WebSocketService : Service() {
         listOf(
             NotificationChannel(CHANNEL_SERVICE, "Service", NotificationManager.IMPORTANCE_LOW),
             NotificationChannel(CHANNEL_DEFAULT, "Notifications", NotificationManager.IMPORTANCE_DEFAULT),
-            NotificationChannel(CHANNEL_URGENT, "Urgent", NotificationManager.IMPORTANCE_HIGH),
+            NotificationChannel(CHANNEL_URGENT, "Urgent", NotificationManager.IMPORTANCE_HIGH).apply {
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 300, 180, 300)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            },
             NotificationChannel(CHANNEL_SILENT, "Silent", NotificationManager.IMPORTANCE_LOW).apply {
                 setSound(null, null)
             },
             NotificationChannel(CHANNEL_SILENT_URGENT, "Silent alerts", NotificationManager.IMPORTANCE_HIGH).apply {
                 setSound(null, null)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
         ).forEach { nm.createNotificationChannel(it) }
     }
@@ -283,7 +261,9 @@ class WebSocketService : Service() {
         private const val NOTIFICATION_ID = 1001
         private const val CHANNEL_SERVICE = "nsfy_service"
         private const val CHANNEL_DEFAULT = "nsfy_notifications"
-        private const val CHANNEL_URGENT = "nsfy_urgent"
+        // Version the high-importance channel because Android does not allow an
+        // app to raise importance/vibration on a channel that already exists.
+        private const val CHANNEL_URGENT = "nsfy_alerts_v2"
         private const val CHANNEL_SILENT = "nsfy_silent"
         private const val CHANNEL_SILENT_URGENT = "nsfy_silent_urgent"
     }

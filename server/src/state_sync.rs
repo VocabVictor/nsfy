@@ -2,6 +2,7 @@ use crate::access::Permission;
 use crate::handlers::{is_valid_topic, AppError, AppState};
 use crate::security::{client_ip, ConnPermit};
 use crate::state_store::{validate_request, StateEvent, StateRequest};
+use axum::body::Bytes;
 use axum::extract::{ws, ConnectInfo, Path, State, WebSocketUpgrade};
 use axum::http::HeaderMap;
 use axum::response::IntoResponse;
@@ -9,7 +10,9 @@ use axum::Json;
 use dashmap::DashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::broadcast;
+use tokio::time::{Instant, MissedTickBehavior};
 use tracing::{info, warn};
 
 pub struct StateHub {
@@ -123,8 +126,19 @@ async fn handle(
         return;
     }
     info!("state ws connected to topic: {}", topic);
+    let mut last_pong = Instant::now();
+    let mut heartbeat = tokio::time::interval(Duration::from_secs(15));
+    heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    heartbeat.tick().await;
     loop {
         tokio::select! {
+            _ = heartbeat.tick() => {
+                if last_pong.elapsed() >= Duration::from_secs(45)
+                    || socket.send(ws::Message::Ping(Bytes::from_static(b"nsfy-state"))).await.is_err()
+                {
+                    break;
+                }
+            },
             event = receiver.recv() => match event {
                 Ok(event) => if send_event(&mut socket, &event).await.is_err() { break; },
                 Err(broadcast::error::RecvError::Lagged(_)) => continue,
@@ -132,6 +146,8 @@ async fn handle(
             },
             frame = socket.recv() => match frame {
                 Some(Ok(ws::Message::Close(_))) | None => break,
+                Some(Ok(ws::Message::Pong(_))) => last_pong = Instant::now(),
+                Some(Ok(ws::Message::Ping(_))) => last_pong = Instant::now(),
                 Some(Err(_)) => break,
                 _ => {}
             }

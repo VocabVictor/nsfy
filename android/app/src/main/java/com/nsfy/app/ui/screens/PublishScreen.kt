@@ -1,30 +1,34 @@
 package com.nsfy.app.ui.screens
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.nsfy.app.data.model.normalizeServerUrl
+import com.nsfy.app.data.model.nsfyHttpClient
+import com.nsfy.app.ui.theme.*
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
-import com.nsfy.app.data.model.normalizeServerUrl
-import com.nsfy.app.data.model.nsfyHttpClient
 
 private val PRIORITY_OPTIONS = listOf(
-    5 to "紧急",
-    4 to "高",
-    3 to "普通",
-    1 to "低",
+    5 to "P5 紧急",
+    4 to "P4 高",
+    3 to "P3 普通",
+    1 to "P1 低",
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PublishScreen() {
     val context = LocalContext.current
@@ -88,113 +92,131 @@ fun PublishScreen() {
         })
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("发布消息", fontWeight = FontWeight.Bold) },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ),
-            )
-        },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+    Column(modifier = Modifier.fillMaxSize().background(Canvas)) {
+        ConsoleTopBar(title = "发布消息", badge = "HTTP POST")
+        Box(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter,
         ) {
-            Text("服务器", style = MaterialTheme.typography.labelMedium)
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 760.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                servers.forEach { server ->
-                    FilterChip(
-                        selected = serverUrl == server.url,
-                        onClick = { serverUrl = server.url },
-                        label = { Text(server.name) },
+                SectionCard(title = "目标路由") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        servers.forEach { server ->
+                            CompactChip(
+                                label = server.name,
+                                selected = serverUrl == server.url,
+                                onClick = { serverUrl = server.url },
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = topicName,
+                        onValueChange = { topicName = it },
+                        label = { Text("主题名") },
+                        placeholder = { Text("默认 default") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-            }
-            OutlinedTextField(
-                value = topicName,
-                onValueChange = { topicName = it },
-                label = { Text("主题") },
-                placeholder = { Text("主题名") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = title,
-                onValueChange = { title = it },
-                label = { Text("标题") },
-                placeholder = { Text("一句话说明发生了什么") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = message,
-                onValueChange = { message = it },
-                label = { Text("内容") },
-                placeholder = { Text("磁盘清理脚本已执行，/var 回落至 71%…") },
-                modifier = Modifier.fillMaxWidth(),
-                minLines = 3,
-            )
-            OutlinedTextField(
-                value = categoryPath,
-                onValueChange = { categoryPath = it },
-                label = { Text("多级分类") },
-                placeholder = { Text("工作/Agent/Codex") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text("优先级", style = MaterialTheme.typography.labelMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PRIORITY_OPTIONS.forEach { (value, label) ->
-                    FilterChip(
-                        selected = priority == value,
-                        onClick = { priority = value },
-                        label = { Text(label) },
+
+                SectionCard(title = "消息内容") {
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = { Text("标题") },
+                        placeholder = { Text("一句话说明发生了什么") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = categoryPath,
+                        onValueChange = { categoryPath = it },
+                        label = { Text("多级分类") },
+                        placeholder = { Text("工作/Agent/Codex") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = message,
+                        onValueChange = { message = it },
+                        label = { Text("正文（支持 Markdown）") },
+                        placeholder = { Text("磁盘清理脚本已执行，/var 回落至 71%…") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 3,
                     )
                 }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Checkbox(
-                        checked = popup,
-                        onCheckedChange = { popup = it; if (!it) bypassDnd = false },
-                    )
-                    Text("弹窗通知")
+
+                SectionCard(title = "优先级与送达策略") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        PRIORITY_OPTIONS.forEach { (value, label) ->
+                            CompactChip(
+                                label = label,
+                                selected = priority == value,
+                                onClick = { priority = value },
+                                accentColor = when (value) { 5 -> Danger; 4 -> Warn; else -> AccentDark },
+                                accentBg = when (value) { 5 -> DangerBg; 4 -> WarnBg; else -> AccentDim },
+                                accentBorder = when (value) {
+                                    5 -> Danger.copy(alpha = 0.35f)
+                                    4 -> Warn.copy(alpha = 0.35f)
+                                    else -> AccentBorder
+                                },
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = popup,
+                                onCheckedChange = { popup = it; if (!it) bypassDnd = false },
+                            )
+                            Text("弹窗通知", fontSize = 12.5.sp, color = Ink1)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = bypassDnd,
+                                onCheckedChange = { bypassDnd = it },
+                                enabled = popup,
+                            )
+                            Text("无视勿扰", fontSize = 12.5.sp, color = if (popup) Ink1 else Ink4)
+                        }
+                    }
                 }
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Checkbox(
-                        checked = bypassDnd,
-                        onCheckedChange = { bypassDnd = it },
-                        enabled = popup,
-                    )
-                    Text("无视勿扰")
+
+                Button(
+                    onClick = { publish() },
+                    modifier = Modifier.fillMaxWidth().height(42.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    enabled = message.isNotBlank() && serverUrl.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent),
+                ) {
+                    Text("发送推送", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                 }
-            }
-            Button(
-                onClick = { publish() },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = message.isNotBlank() && serverUrl.isNotBlank(),
-            ) {
-                Text("发布")
-            }
-            status?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = when {
-                        it == "已发布" -> MaterialTheme.colorScheme.primary
-                        it.startsWith("发布失败") -> MaterialTheme.colorScheme.error
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
+
+                status?.let {
+                    Text(
+                        it,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = when {
+                            it == "已发布" -> Ok
+                            it.startsWith("发布失败") -> Danger
+                            else -> Ink3
+                        },
+                    )
+                }
             }
         }
     }

@@ -1,12 +1,15 @@
 use crate::access::Permission;
 use crate::handlers::{is_valid_topic, AppError, AppState};
 use crate::security::{client_ip, ConnPermit};
+use axum::body::Bytes;
 use axum::extract::{ws, ConnectInfo, Path, State, WebSocketUpgrade};
 use axum::http::HeaderMap;
 use axum::response::IntoResponse;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::broadcast;
+use tokio::time::{Instant, MissedTickBehavior};
 use tracing::{debug, info, warn};
 
 pub async fn subscribe(
@@ -73,9 +76,20 @@ async fn handle(
         let _ = socket.send(ws::Message::Close(None)).await;
         return;
     };
+    let mut last_pong = Instant::now();
+    let mut heartbeat = tokio::time::interval(Duration::from_secs(15));
+    heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    heartbeat.tick().await;
 
     loop {
         tokio::select! {
+            _ = heartbeat.tick() => {
+                if last_pong.elapsed() >= Duration::from_secs(45)
+                    || socket.send(ws::Message::Ping(Bytes::from_static(b"nsfy"))).await.is_err()
+                {
+                    break;
+                }
+            },
             result = receiver.recv() => match result {
                 Ok(message) => {
                     let payload = serde_json::to_string(message.as_ref()).unwrap();
@@ -88,6 +102,8 @@ async fn handle(
             },
             message = socket.recv() => match message {
                 Some(Ok(ws::Message::Close(_))) | None => break,
+                Some(Ok(ws::Message::Pong(_))) => last_pong = Instant::now(),
+                Some(Ok(ws::Message::Ping(_))) => last_pong = Instant::now(),
                 Some(Err(error)) => {
                     warn!("ws error on topic {}: {}", topic, error);
                     break;

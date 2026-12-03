@@ -8,6 +8,8 @@ use tauri::{AppHandle, Manager, WindowEvent};
 pub mod cli;
 pub mod config;
 #[cfg(feature = "desktop")]
+pub mod config_commands;
+#[cfg(feature = "desktop")]
 pub mod desktop_settings;
 #[cfg(feature = "desktop")]
 pub mod direct_http;
@@ -27,10 +29,14 @@ pub struct AppState {
 #[cfg(feature = "desktop")]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PopupContent {
+    pub id: String,
+    pub topic: String,
+    pub server: String,
     pub title: String,
     pub body: String,
     pub time: i64,
     pub priority: u8,
+    pub read: bool,
 }
 
 // --- Tauri Commands ---
@@ -117,7 +123,7 @@ async fn show_notification_popup(
 
     if !persistent {
         let popup_clone = popup.clone();
-        tokio::spawn(async move {
+        tauri::async_runtime::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
             let _ = popup_clone.close();
         });
@@ -138,11 +144,7 @@ fn get_pending_notification(state: tauri::State<'_, AppState>) -> Option<Vec<Pop
 #[cfg(feature = "desktop")]
 #[tauri::command]
 fn focus_main_window(app: AppHandle) -> Result<(), String> {
-    if let Some(w) = app.get_webview_window("main") {
-        w.unminimize().map_err(|e| e.to_string())?;
-        w.show().map_err(|e| e.to_string())?;
-        w.set_focus().map_err(|e| e.to_string())?;
-    }
+    show_main_window(app.clone())?;
     if let Some(popup) = app.get_webview_window("notification-popup") {
         let _ = popup.close();
     }
@@ -151,72 +153,19 @@ fn focus_main_window(app: AppHandle) -> Result<(), String> {
 
 #[cfg(feature = "desktop")]
 #[tauri::command]
-fn load_shared_config() -> Result<Option<config::StoredConfig>, String> {
-    config::load_existing()
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-fn save_shared_config(app: AppHandle, config: config::StoredConfig) -> Result<(), String> {
-    config::save(&config)?;
-    tray::apply_dnd(&app, config.do_not_disturb);
-    Ok(())
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-fn apply_desktop_settings(
-    app: AppHandle,
-    auto_start: bool,
-    start_minimized: bool,
-    dnd_shortcut: String,
-    show_shortcut: String,
-) -> Result<(), String> {
-    let preferences = desktop_settings::DesktopPreferences {
-        auto_start,
-        start_minimized,
-        dnd_shortcut,
-        show_shortcut,
-    };
-    desktop_settings::register_shortcuts(&app, &preferences)?;
-    desktop_settings::apply_autostart(&app, auto_start)
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-fn export_config(include_tokens: bool) -> Result<String, String> {
-    let mut config = config::load()?;
-    if !include_tokens {
-        for server in &mut config.servers {
-            server.token = None;
-        }
+fn show_main_window(app: AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("main") {
+        w.unminimize().map_err(|e| e.to_string())?;
+        w.show().map_err(|e| e.to_string())?;
+        w.set_always_on_top(true).map_err(|e| e.to_string())?;
+        let focus_result = w.set_focus().map_err(|e| e.to_string());
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+            let _ = w.set_always_on_top(false);
+        });
+        focus_result?;
     }
-    serde_json::to_string_pretty(&config).map_err(|error| error.to_string())
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-fn import_config(content: String) -> Result<config::StoredConfig, String> {
-    let config: config::StoredConfig =
-        serde_json::from_str(&content).map_err(|error| format!("配置文件格式错误：{error}"))?;
-    config::save(&config)?;
-    Ok(config)
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-fn reset_preferences() -> Result<(), String> {
-    let mut current = config::load()?;
-    let defaults = config::StoredConfig::default();
-    current.popup_on_notify = defaults.popup_on_notify;
-    current.notification_mode = defaults.notification_mode;
-    current.popup_position = defaults.popup_position;
-    current.layout_mode = defaults.layout_mode;
-    current.window_behavior = defaults.window_behavior;
-    current.do_not_disturb = defaults.do_not_disturb;
-    current.dnd_allowed_priorities = defaults.dnd_allowed_priorities;
-    current.advanced = defaults.advanced;
-    config::save(&current)
+    Ok(())
 }
 
 #[cfg(feature = "desktop")]
@@ -233,12 +182,13 @@ pub fn run() {
             show_notification_popup,
             get_pending_notification,
             focus_main_window,
-            load_shared_config,
-            save_shared_config,
-            apply_desktop_settings,
-            export_config,
-            import_config,
-            reset_preferences,
+            show_main_window,
+            config_commands::load_shared_config,
+            config_commands::save_shared_config,
+            config_commands::apply_desktop_settings,
+            config_commands::export_config,
+            config_commands::import_config,
+            config_commands::reset_preferences,
             direct_http::post_state_direct,
             direct_http::post_message_direct,
         ])

@@ -1,7 +1,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import { sendNotification } from '@tauri-apps/plugin-notification';
 import { get } from 'svelte/store';
-import { selectPresentation, shouldPresentNotification } from './notification-policy';
+import {
+  selectPresentation, shouldPresentInsertedNotification, shouldPresentNotification,
+} from './notification-policy';
 import {
   advancedPreferences, dndAllowedPriorities, doNotDisturb, isScheduledDnd, notificationMode,
   popupPosition, topicRuleKey, topics, windowBehavior,
@@ -13,7 +15,7 @@ export function handleIncomingNotification(
   server: string,
   message: Message,
   permissionGranted: boolean,
-  fresh: boolean,
+  inserted: boolean,
 ) {
   const advanced = get(advancedPreferences);
   const rule = advanced.topicRules[topicRuleKey(server, topicName)]
@@ -22,15 +24,14 @@ export function handleIncomingNotification(
   const dnd = get(doNotDisturb) || isScheduledDnd(advanced);
   const allowed = get(dndAllowedPriorities);
   const policy = { ...message, bypassDnd: message.bypassDnd || rule.bypassDnd };
-  if (!fresh || !shouldPresentNotification(policy, dnd, allowed)) return;
+  if (!shouldPresentInsertedNotification(inserted, policy, dnd, allowed)) return;
 
-  const presentation = selectPresentation(
-    get(notificationMode), get(windowBehavior), permissionGranted);
+  const mode = get(notificationMode);
+  const presentation = selectPresentation(mode, permissionGranted);
   if (presentation === 'none') return;
   playSound(message.priority, advanced.soundEnabled, advanced.urgentSoundEnabled);
-  if (presentation === 'main') {
-    invoke('focus_main_window').catch(() => {});
-    return;
+  if (get(windowBehavior) === 'popup') {
+    invoke('show_main_window').catch(() => {});
   }
   if (presentation === 'system') {
     sendNotification({
@@ -40,28 +41,39 @@ export function handleIncomingNotification(
     return;
   }
 
+  const current = {
+    id: message.id,
+    topic: topicName,
+    server,
+    title: message.title || topicName,
+    body: advanced.showPreview ? message.message : '有一条新消息',
+    time: message.time,
+    priority: message.priority,
+    read: message.read,
+  };
   const recent = get(topics)
     .flatMap(topic => {
       const alerting = topic.messages.filter(item =>
-        shouldPresentNotification(item, dnd, allowed));
-      return alerting.length ? [{ ...alerting[alerting.length - 1], topicName: topic.name }] : [];
+        item.id !== message.id && shouldPresentNotification(item, dnd, allowed));
+      return alerting.length ? [{
+        ...alerting[alerting.length - 1], topicName: topic.name, server: topic.server,
+      }] : [];
     })
     .sort((a, b) => b.time - a.time)
-    .slice(0, 3)
+    .slice(0, 2)
     .map(item => ({
+      id: item.id,
+      topic: item.topicName,
+      server: item.server,
       title: item.title || item.topicName,
       body: advanced.showPreview ? item.message : '有一条新消息',
       time: item.time,
       priority: item.priority,
+      read: item.read,
     }));
 
   invoke('show_notification_popup', {
-    messages: recent.length ? recent : [{
-      title: message.title || topicName,
-      body: advanced.showPreview ? message.message : '有一条新消息',
-      time: message.time,
-      priority: message.priority,
-    }],
+    messages: [current, ...recent],
     position: get(popupPosition),
     persistent: presentation === 'persistent',
   }).catch(() => {});

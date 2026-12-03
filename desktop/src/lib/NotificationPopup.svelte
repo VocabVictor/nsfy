@@ -1,8 +1,12 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { getCurrentWindow } from '@tauri-apps/api/window';
+  import { clearMessages, markMessagesRead, topicTheme } from './stores/nsfy';
 
-  type PopupMsg = { title: string; body: string; time: number; priority: number };
+  type PopupMsg = {
+    id: string; topic: string; server: string; title: string; body: string;
+    time: number; priority: number; read: boolean;
+  };
 
   let messages = $state<PopupMsg[]>([]);
   let tab = $state<'receiving' | 'dnd'>('receiving');
@@ -14,164 +18,148 @@
   });
 
   function fmtClock(ts: number): string {
-    const now = Date.now();
-    const diff = now - ts * 1000;
+    const diff = Date.now() - ts * 1000;
     if (diff < 60_000) return '刚刚';
     if (diff < 3600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
     const d = new Date(ts * 1000);
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   }
 
-  function priColor(p: number): string {
-    if (p >= 5) return '#ef4444';
-    if (p >= 4) return '#f97316';
-    return '#9ca3af';
-  }
-
-  function priLabel(p: number): string {
-    if (p >= 5) return '紧急';
-    if (p >= 4) return '高';
-    return '';
-  }
-
-  function openApp() {
-    invoke('focus_main_window');
-  }
+  function openApp() { invoke('focus_main_window'); }
 
   function dismiss(e: MouseEvent) {
     e.stopPropagation();
     getCurrentWindow().close();
+  }
+
+  function ref(message: PopupMsg) {
+    return { server: message.server, topic: message.topic, id: message.id };
+  }
+
+  function markMessageRead(event: MouseEvent, message: PopupMsg) {
+    event.stopPropagation();
+    markMessagesRead([ref(message)]);
+    message.read = true;
+  }
+
+  function trashMessage(event: MouseEvent, message: PopupMsg) {
+    event.stopPropagation();
+    clearMessages([ref(message)]);
+    messages = messages.filter(item => item.id !== message.id
+      || item.topic !== message.topic || item.server !== message.server);
+    if (messages.length === 0) getCurrentWindow().close();
   }
 </script>
 
 <div class="panel">
   <div class="head">
     <div class="brand">
-      <span class="brand-icon">
-        <svg viewBox="0 0 24 24" fill="none" width="12" height="12">
-          <path d="M12 3a6 6 0 0 0-6 6v3l-2 4h16l-2-4V9a6 6 0 0 0-6-6Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
-          <path d="M9.5 18a2.5 2.5 0 0 0 5 0" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-        </svg>
-      </span>
-      信鸽
+      <span class="brand-icon">信</span>
+      信鸽提醒
     </div>
     <div class="tabs">
-      <button class="tab" class:active={tab === 'receiving'} onclick={() => tab = 'receiving'}>接收中</button>
-      <button class="tab" class:active={tab === 'dnd'} onclick={() => tab = 'dnd'}>勿扰</button>
+      <button type="button" class="tab" class:active={tab === 'receiving'} onclick={() => tab = 'receiving'}>最新</button>
+      <button type="button" class="tab" class:active={tab === 'dnd'} onclick={() => tab = 'dnd'}>勿扰</button>
     </div>
-    <button class="close-btn" onclick={dismiss} aria-label="关闭">
-      <svg viewBox="0 0 16 16" fill="none" width="10" height="10"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-    </button>
+    <button type="button" class="close-btn" onclick={dismiss} aria-label="关闭">×</button>
   </div>
 
   <div class="list">
     {#if tab === 'dnd'}
-      <div class="dnd-note">勿扰模式下不弹出横幅</div>
+      <div class="dnd-note">勿扰模式下仅展示紧急穿透消息</div>
     {:else if messages.length === 0}
-      <div class="dnd-note">暂无新消息</div>
+      <div class="dnd-note">暂无未处理提醒</div>
     {:else}
       {#each messages as m}
+        {@const theme = topicTheme(m.topic)}
         <div class="row" onclick={openApp} role="button" tabindex="0"
           onkeydown={(e) => { if (e.key === 'Enter') openApp(); }}>
           <div class="row-top">
-            {#if priLabel(m.priority)}
-              <span class="pri" style="color:{priColor(m.priority)}">{priLabel(m.priority)}</span>
+            <span class="src-pill" style="background:{theme.bg};color:{theme.fg}"># {m.topic}</span>
+            {#if m.priority >= 4}
+              <span class="pri" class:urgent={m.priority >= 5}>P{m.priority}</span>
             {/if}
-            <span class="row-title">{m.title}</span>
             <span class="row-time">{fmtClock(m.time)}</span>
           </div>
+          <div class="row-title">{m.title || m.topic}</div>
           {#if m.body}
             <div class="row-body">{m.body}</div>
           {/if}
+          <div class="row-actions">
+            {#if !m.read}
+              <button type="button" onclick={(event) => markMessageRead(event, m)}>标为已读</button>
+            {/if}
+            <button type="button" class="trash" onclick={(event) => trashMessage(event, m)}>回收</button>
+          </div>
         </div>
       {/each}
     {/if}
   </div>
 
-  <button class="footer" onclick={openApp}>
-    <svg viewBox="0 0 16 16" fill="none" width="12" height="12"><rect x="2.5" y="2.5" width="11" height="11" rx="2" stroke="currentColor" stroke-width="1.4"/><path d="M6 8h4M8 6v4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
-    打开主窗口
-  </button>
+  <button type="button" class="footer" onclick={openApp}>打开信鸽主窗口</button>
 </div>
 
 <style>
   :global(*) { margin: 0; padding: 0; box-sizing: border-box; }
   :global(body) {
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'SF Pro Text', system-ui, sans-serif;
+    font-family: "Segoe UI Variable Text", "Segoe UI", -apple-system, "PingFang SC", "Microsoft YaHei UI", sans-serif;
     background: transparent;
     overflow: hidden;
     -webkit-font-smoothing: antialiased;
   }
   .panel {
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    height: 100vh;
-    background: #ffffffee;
-    border: 1px solid #e5e7eb;
-    border-radius: 12px;
-    color: #111827;
-    overflow: hidden;
-    -webkit-backdrop-filter: blur(12px);
-    backdrop-filter: blur(12px);
+    display: flex; flex-direction: column; width: 100%; height: 100vh;
+    background: #ffffff; border: 1px solid rgba(15,23,42,0.09); border-radius: 14px;
+    color: #0f172a; overflow: hidden;
+    box-shadow: 0 14px 36px rgba(15, 23, 42, 0.14);
   }
   .head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 10px 12px;
-    border-bottom: 1px solid #eef2f6;
-    flex-shrink: 0;
+    display: flex; align-items: center; gap: 8px; padding: 10px 12px;
+    background: #ffffff; border-bottom: 1px solid rgba(15,23,42,0.075);
   }
-  .brand {
-    display: flex; align-items: center; gap: 6px;
-    font-size: 13px; font-weight: 700;
-  }
+  .brand { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; }
   .brand-icon {
-    width: 20px; height: 20px; border-radius: 6px;
-    background: #0ea5e9; color: #fff;
-    display: flex; align-items: center; justify-content: center;
+    width: 22px; height: 22px; border-radius: 6px;
+    background: #2b59c3; color: #fff; display: grid; place-items: center; font-size: 11.5px; font-weight: 600;
   }
-  .tabs { display: flex; gap: 2px; margin-left: auto; }
+  .tabs { display: flex; gap: 2px; margin-left: auto; background: #e8eef5; padding: 2px; border-radius: 7px; }
   .tab {
-    padding: 4px 10px; border-radius: 999px; border: none;
-    background: transparent; color: #6b7280; font-size: 11px;
-    cursor: pointer; font-family: inherit;
+    padding: 3px 9px; border-radius: 5px; border: none;
+    background: transparent; color: #64748b; font-size: 11px; cursor: pointer; font-family: inherit;
   }
-  .tab.active { background: rgba(14, 165, 233, 0.12); color: #0284c7; font-weight: 600; }
+  .tab.active { background: #ffffff; color: #0f172a; font-weight: 600; box-shadow: 0 1px 2px rgba(15,23,42,0.07); }
   .close-btn {
-    width: 18px; height: 18px; border-radius: 6px; border: none;
-    background: transparent; color: #9ca3af; cursor: pointer;
-    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    width: 22px; height: 22px; border: none; border-radius: 6px;
+    background: transparent; color: #94a3b8; font-size: 16px; cursor: pointer;
   }
-  .close-btn:hover { background: #eef2f6; color: #111827; }
+  .close-btn:hover { background: #f1f5f9; color: #0f172a; }
 
-  .list { flex: 1; overflow-y: auto; padding: 4px 6px; }
+  .list { flex: 1; overflow-y: auto; padding: 9px; display: flex; flex-direction: column; gap: 7px; background: #eef2f6; }
   .row {
-    padding: 8px 8px; border-radius: 8px; cursor: pointer;
+    padding: 10px 12px; border-radius: 10px; cursor: pointer;
+    background: #ffffff; box-shadow: 0 1px 3px rgba(15,23,42,0.05), 0 0 0 1px rgba(15,23,42,0.06);
   }
-  .row:hover { background: #f6f7f9; }
-  .row-top { display: flex; align-items: center; gap: 6px; }
-  .pri { font-size: 10px; font-weight: 700; flex-shrink: 0; }
-  .row-title {
-    font-size: 12px; font-weight: 600; flex: 1; min-width: 0;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  .row-time { font-size: 10px; color: #9ca3af; flex-shrink: 0; }
+  .row-top { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .src-pill { padding: 1px 7px; border-radius: 4px; font-size: 11px; font-weight: 600; }
+  .pri { padding: 1px 5px; border-radius: 4px; font-size: 10.5px; font-weight: 600; background: #fef3c7; color: #b45309; }
+  .pri.urgent { background: #fee2e2; color: #b91c1c; }
+  .row-time { margin-left: auto; font-size: 11px; color: #64748b; }
+  .row-title { font-size: 13px; font-weight: 600; color: #0f172a; }
   .row-body {
-    font-size: 11px; color: #6b7280; line-height: 1.4; margin-top: 2px;
+    font-size: 12px; color: #334155; line-height: 1.45; margin-top: 3px;
     display: -webkit-box; line-clamp: 2; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   }
-  .dnd-note {
-    padding: 20px 0; text-align: center;
-    font-size: 12px; color: #9ca3af;
+  .row-actions { display: flex; justify-content: flex-end; gap: 5px; margin-top: 7px; }
+  .row-actions button {
+    border: none; border-radius: 5px; padding: 3px 8px;
+    background: #f1f5f9; color: #334155; font: inherit; font-size: 11px; font-weight: 500; cursor: pointer;
   }
-
+  .row-actions button:hover { background: #e2e8f0; }
+  .row-actions button.trash:hover { background: #fee2e2; color: #b91c1c; }
+  .dnd-note { margin: auto; font-size: 12px; color: #64748b; }
   .footer {
-    display: flex; align-items: center; justify-content: center; gap: 6px;
-    padding: 9px 0; border: none; border-top: 1px solid #eef2f6;
-    background: transparent; color: #0284c7; font-size: 12px; font-weight: 600;
-    cursor: pointer; font-family: inherit; flex-shrink: 0;
+    height: 34px; border: none; border-top: 1px solid rgba(15,23,42,0.075);
+    background: #ffffff; color: #2b59c3; font-size: 12px; font-weight: 600; cursor: pointer;
   }
-  .footer:hover { background: #f6f7f9; }
+  .footer:hover { background: #f8fafc; }
 </style>

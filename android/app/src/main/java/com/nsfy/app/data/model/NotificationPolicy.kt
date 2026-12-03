@@ -13,7 +13,7 @@ enum class NotificationMode(val value: String) {
     companion object {
         fun from(value: String?): NotificationMode = entries.firstOrNull {
             it.value == value
-        } ?: System
+        } ?: Temporary
     }
 }
 

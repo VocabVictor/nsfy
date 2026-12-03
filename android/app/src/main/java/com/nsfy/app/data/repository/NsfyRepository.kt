@@ -43,10 +43,10 @@ class NsfyRepository(private val db: AppDatabase) {
     fun getPendingStates(): Flow<List<MessageStateEntity>> = stateDao.observePending()
     suspend fun getPendingStatesOnce(): List<MessageStateEntity> = stateDao.getPending()
 
-    suspend fun saveMessage(serverUrl: String, topicName: String, msg: NsfyMessage) {
+    suspend fun saveMessage(serverUrl: String, topicName: String, msg: NsfyMessage): Boolean {
         val tid = topicId(serverUrl, topicName)
         val savedState = stateDao.get(tid, msg.id)
-        if (savedState?.status == STATUS_PURGED) return
+        if (savedState?.status == STATUS_PURGED) return false
         val entity = MessageEntity(
             id = msg.id,
             topicId = tid,
@@ -61,9 +61,10 @@ class NsfyRepository(private val db: AppDatabase) {
             read = savedState != null,
             deletedAt = if (savedState?.status == STATUS_TRASH) System.currentTimeMillis() else null,
         )
-        messageDao.insertMessage(entity)
+        val inserted = messageDao.insertMessage(entity) != -1L
         topicDao.updateLastMessage(tid, msg.time, msg.title.ifEmpty { msg.message })
         // Clean old messages
+        return inserted && !entity.read && entity.deletedAt == null
     }
 
     suspend fun markAllRead() = applyLocal(messageDao.getVisibleOnce().filterNot { it.read }, STATUS_READ)

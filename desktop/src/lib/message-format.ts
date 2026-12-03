@@ -34,10 +34,10 @@ export function dateGroup(ts: number): '今天' | '昨天' | '更早' {
 }
 
 export function priorityColor(priority: number): string {
-  if (priority >= 5) return '#ef4444';
-  if (priority >= 4) return '#f97316';
-  if (priority >= 3) return '#6b7280';
-  return '#9ca3af';
+  if (priority >= 5) return '#e11d48';
+  if (priority >= 4) return '#d97706';
+  if (priority >= 3) return '#667085';
+  return '#98a2b3';
 }
 
 export function priorityLabel(priority: number): string {
@@ -47,7 +47,9 @@ export function priorityLabel(priority: number): string {
   return '低';
 }
 
-export function categoryOptions(messages: Message[]): { path: string; depth: number }[] {
+export type CategoryOption = { path: string; depth: number; label: string };
+
+export function categoryOptions(messages: Message[]): CategoryOption[] {
   const paths = new Set<string>();
   for (const message of messages) {
     for (let depth = 1; depth <= (message.category || []).length; depth++) {
@@ -56,7 +58,11 @@ export function categoryOptions(messages: Message[]): { path: string; depth: num
   }
   return [...paths]
     .sort((a, b) => a.localeCompare(b, 'zh-CN'))
-    .map(path => ({ path, depth: path.split('/').length }));
+    .map(path => ({
+      path,
+      depth: path.split('/').length,
+      label: path.split('/').at(-1) || path,
+    }));
 }
 
 export function matchesCategory(message: Message, selected: string): boolean {
@@ -65,13 +71,60 @@ export function matchesCategory(message: Message, selected: string): boolean {
   return path === selected || path.startsWith(`${selected}/`);
 }
 
-const TOPIC_PALETTE = [
-  '#ef4444', '#f97316', '#f59e0b', '#22c55e',
-  '#14b8a6', '#0ea5e9', '#3b82f6', '#8b5cf6',
+export function newestFirst<T extends Pick<Message, 'time'>>(messages: T[]): T[] {
+  return [...messages].sort((a, b) => b.time - a.time);
+}
+
+const TOPIC_THEMES = [
+  { fg: '#2b59c3', bg: '#dbe7ff' },
+  { fg: '#15803d', bg: '#dcfce7' },
+  { fg: '#4338ca', bg: '#e0e7ff' },
+  { fg: '#0f766e', bg: '#ccfbf1' },
+  { fg: '#b45309', bg: '#fef3c7' },
+  { fg: '#9d174d', bg: '#fce7f3' },
+  { fg: '#0369a1', bg: '#e0f2fe' },
+  { fg: '#475569', bg: '#f1f5f9' },
 ];
 
-export function topicColor(name: string): string {
+export function topicTheme(name: string): { fg: string; bg: string; glyph: string } {
+  const lower = name.toLowerCase();
+  if (lower.includes('alert') || lower.includes('alarm') || lower.includes('err') || name.includes('告警')) {
+    return { fg: '#b91c1c', bg: '#fee2e2', glyph: '警' };
+  }
+  if (lower.includes('agent') || lower.includes('codex') || lower.includes('claude') || lower.includes('ai')) {
+    return { fg: '#3730a3', bg: '#e0e7ff', glyph: '智' };
+  }
+  if (lower.includes('deploy') || lower.includes('release') || lower.includes('ci') || lower.includes('build')) {
+    return { fg: '#15803d', bg: '#dcfce7', glyph: '发' };
+  }
+  if (lower.includes('backup') || lower.includes('s3') || lower.includes('db') || lower.includes('sql')) {
+    return { fg: '#0f766e', bg: '#ccfbf1', glyph: '备' };
+  }
+  if (lower.includes('sec') || lower.includes('audit') || lower.includes('auth')) {
+    return { fg: '#475569', bg: '#f1f5f9', glyph: '审' };
+  }
   let hash = 0;
   for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
-  return TOPIC_PALETTE[hash % TOPIC_PALETTE.length];
+  const pair = TOPIC_THEMES[hash % TOPIC_THEMES.length];
+  const clean = name.replace(/^[#/@_-]+/, '').trim();
+  const ch = clean ? [...clean][0].toUpperCase() : '频';
+  return { ...pair, glyph: ch };
+}
+
+export function topicColor(name: string): string {
+  return topicTheme(name).fg;
+}
+
+export function extractFirstCodeBlock(markdown: string): string {
+  const match = markdown.match(/```[^\n]*\n([\s\S]*?)```/);
+  return match ? match[1].trim() : '';
+}
+
+export function plainSnippet(markdown: string, maxLen = 68): string {
+  const stripped = markdown
+    .replace(/```[\s\S]*?```/g, ' [代码片段] ')
+    .replace(/[#>*_`~\[\]()]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return stripped.length > maxLen ? `${stripped.slice(0, maxLen)}…` : stripped;
 }

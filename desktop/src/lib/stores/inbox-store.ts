@@ -23,27 +23,30 @@ export function removeTopic(server: string, name: string) {
   persistState();
 }
 
-export function addMessage(topicName: string, server: string, message: Message) {
+export function addMessage(topicName: string, server: string, message: Message, viewed = false) {
   const cutoff = Date.now() / 1000 - get(advancedPreferences).retentionDays * 86_400;
-  if (message.time < cutoff) return;
+  if (message.time < cutoff) return false;
   const ref = { server, topic: topicName, id: message.id };
   if (isMessageDismissed(ref)) {
     if (!isMessagePurged(ref) && !trashContains(ref)) moveToTrash([{
       ...message, read: true, server, topicName, deletedAt: Date.now(),
     }]);
-    return;
+    return false;
   }
-  if (get(activeTopic) === topicName && !isMessageRead(ref)) {
+  if (viewed && get(activeTopic) === topicName && !isMessageRead(ref)) {
     rememberReadSoon(ref);
     emitStateChanges([ref], 'read');
   }
+  let inserted = false;
   topics.update(items => items.map(topic => {
     if (topic.server !== server || topic.name !== topicName) return topic;
     if (topic.messages.some(item => item.id === message.id)) return topic;
     const read = isMessageRead(ref);
+    inserted = true;
     const messages = [...topic.messages, { ...message, read }].slice(-500);
     return { ...topic, messages, unread: read ? topic.unread : topic.unread + 1 };
   }));
+  return inserted;
 }
 
 export function setConnected(topicName: string, server: string, connected: boolean) {

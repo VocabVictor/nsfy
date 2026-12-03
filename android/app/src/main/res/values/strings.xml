@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">信鸽</string>
+    <string name="accessibility_service_description">允许信鸽在收到消息时立即切换到前台</string>
 </resources>
