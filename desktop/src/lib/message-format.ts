@@ -116,11 +116,13 @@ export function topicColor(name: string): string {
 }
 
 export function extractFirstCodeBlock(markdown: string): string {
+  if (!markdown) return '';
   const match = markdown.match(/```[^\n]*\n([\s\S]*?)```/);
   return match ? match[1].trim() : '';
 }
 
 export function plainSnippet(markdown: string, maxLen = 68): string {
+  if (!markdown) return '';
   const stripped = markdown
     .replace(/```[\s\S]*?```/g, ' [代码片段] ')
     .replace(/[#>*_`~\[\]()]/g, ' ')

@@ -14,6 +14,8 @@ pub mod desktop_settings;
 #[cfg(feature = "desktop")]
 pub mod direct_http;
 #[cfg(feature = "desktop")]
+pub mod single_instance;
+#[cfg(feature = "desktop")]
 pub mod tray;
 
 // --- App State ---
@@ -154,23 +156,16 @@ fn focus_main_window(app: AppHandle) -> Result<(), String> {
 #[cfg(feature = "desktop")]
 #[tauri::command]
 fn show_main_window(app: AppHandle) -> Result<(), String> {
-    if let Some(w) = app.get_webview_window("main") {
-        w.unminimize().map_err(|e| e.to_string())?;
-        w.show().map_err(|e| e.to_string())?;
-        w.set_always_on_top(true).map_err(|e| e.to_string())?;
-        let focus_result = w.set_focus().map_err(|e| e.to_string());
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(350)).await;
-            let _ = w.set_always_on_top(false);
-        });
-        focus_result?;
-    }
+    tray::show_main_window(&app);
     Ok(())
 }
 
 #[cfg(feature = "desktop")]
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if single_instance::try_wake_existing() {
+        return;
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_websocket::init())
@@ -220,6 +215,7 @@ pub fn run() {
                 }
             }
 
+            single_instance::start_listener(app.handle().clone());
             tray::setup(app)?;
 
             // Closing the window hides it instead of quitting — nsfy keeps

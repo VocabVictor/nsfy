@@ -50,7 +50,7 @@
     return $topics.filter(t =>
       t.name.toLowerCase().includes(q)
       || t.messages.some(m =>
-        (m.title || '').toLowerCase().includes(q) || m.message.toLowerCase().includes(q)),
+        (m.title || '').toLowerCase().includes(q) || (m.message || '').toLowerCase().includes(q)),
     );
   });
 </script>

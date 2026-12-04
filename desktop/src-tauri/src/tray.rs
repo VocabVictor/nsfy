@@ -48,15 +48,19 @@ pub fn setup(app: &mut App) -> tauri::Result<()> {
             "quit" => app.exit(0),
             _ => {}
         })
-        .on_tray_icon_event(|tray, event| {
-            if let tauri::tray::TrayIconEvent::Click {
+        .on_tray_icon_event(|tray, event| match event {
+            tauri::tray::TrayIconEvent::Click {
                 button: tauri::tray::MouseButton::Left,
                 button_state: tauri::tray::MouseButtonState::Up,
                 ..
-            } = event
-            {
+            }
+            | tauri::tray::TrayIconEvent::DoubleClick {
+                button: tauri::tray::MouseButton::Left,
+                ..
+            } => {
                 show_main_window(tray.app_handle());
             }
+            _ => {}
         })
         .build(app)?;
     apply_dnd(app.app_handle(), dnd_enabled);
@@ -102,9 +106,16 @@ pub fn apply_dnd(app: &AppHandle, enabled: bool) {
 
 pub fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_skip_taskbar(false);
         let _ = window.unminimize();
         let _ = window.show();
+        let _ = window.set_always_on_top(true);
         let _ = window.set_focus();
+        let window_clone = window.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+            let _ = window_clone.set_always_on_top(false);
+        });
     }
 }
 
